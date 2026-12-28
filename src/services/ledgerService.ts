@@ -409,7 +409,7 @@ export async function removeShopEvent(uid: string, eventId: string): Promise<voi
   }
 }
 
-/** Explicit user action: seeds exactly 10 sample documents (2 events, 5 daily records, 3 expenses). */
+/** Explicit user action: seeds up to 10 sample documents (2 events, 5 daily records, 3 expenses), skipping any that already exist. */
 export async function seedSampleShopData(uid: string, todayDateKey: string): Promise<void> {
   const shiftDate = (daysAgo: number): string => {
     const [y, m, d] = todayDateKey.split('-').map(Number);
@@ -420,33 +420,42 @@ export async function seedSampleShopData(uid: string, todayDateKey: string): Pro
   try {
     const batch = writeBatch(db);
     const now = serverTimestamp();
+    let opsCount = 0;
 
     const ev1Id = 'sample_winter_season_2026';
     const ev2Id = 'sample_sankranti_2027';
 
-    batch.set(doc(db, 'users', uid, 'events', ev1Id), {
-      ownerId: uid,
-      name: 'Year-End Rush 2026',
-      type: 'special',
-      startDateKey: shiftDate(3),
-      endDateKey: todayDateKey,
-      description: 'Higher evening footfall and household bulk purchases.',
-      notes: 'Keep extra change in cash drawer.',
-      createdAt: now,
-      updatedAt: now,
-    });
+    const ev1Ref = doc(db, 'users', uid, 'events', ev1Id);
+    if (!(await getDoc(ev1Ref)).exists()) {
+      batch.set(ev1Ref, {
+        ownerId: uid,
+        name: 'Year-End Rush 2026',
+        type: 'special',
+        startDateKey: shiftDate(3),
+        endDateKey: todayDateKey,
+        description: 'Higher evening footfall and household bulk purchases.',
+        notes: 'Keep extra change in cash drawer.',
+        createdAt: now,
+        updatedAt: now,
+      });
+      opsCount++;
+    }
 
-    batch.set(doc(db, 'users', uid, 'events', ev2Id), {
-      ownerId: uid,
-      name: 'Sankranti 2027',
-      type: 'festival',
-      startDateKey: '2027-01-10',
-      endDateKey: '2027-01-17',
-      description: 'Upcoming festival week — plan oil, jaggery, and dry fruit stock.',
-      notes: 'Confirm supplier delivery by Jan 8.',
-      createdAt: now,
-      updatedAt: now,
-    });
+    const ev2Ref = doc(db, 'users', uid, 'events', ev2Id);
+    if (!(await getDoc(ev2Ref)).exists()) {
+      batch.set(ev2Ref, {
+        ownerId: uid,
+        name: 'Sankranti 2027',
+        type: 'festival',
+        startDateKey: '2027-01-10',
+        endDateKey: '2027-01-17',
+        description: 'Upcoming festival week — plan oil, jaggery, and dry fruit stock.',
+        notes: 'Confirm supplier delivery by Jan 8.',
+        createdAt: now,
+        updatedAt: now,
+      });
+      opsCount++;
+    }
 
     const sampleRecords: {
       daysAgo: number;
@@ -518,8 +527,10 @@ export async function seedSampleShopData(uid: string, todayDateKey: string): Pro
 
     for (const r of sampleRecords) {
       const dateKey = shiftDate(r.daysAgo);
+      const recRef = doc(db, 'users', uid, 'dailyRecords', dateKey);
+      if ((await getDoc(recRef)).exists()) continue;
       const total = r.cash + r.upi + r.credit + r.other;
-      batch.set(doc(db, 'users', uid, 'dailyRecords', dateKey), {
+      batch.set(recRef, {
         ownerId: uid,
         dateKey,
         sales: {
@@ -536,6 +547,7 @@ export async function seedSampleShopData(uid: string, todayDateKey: string): Pro
         createdAt: now,
         updatedAt: now,
       });
+      opsCount++;
     }
 
     const sampleExpenses: {
@@ -577,7 +589,9 @@ export async function seedSampleShopData(uid: string, todayDateKey: string): Pro
     ];
 
     for (const ex of sampleExpenses) {
-      batch.set(doc(db, 'users', uid, 'expenses', ex.id), {
+      const expRef = doc(db, 'users', uid, 'expenses', ex.id);
+      if ((await getDoc(expRef)).exists()) continue;
+      batch.set(expRef, {
         ownerId: uid,
         dateKey: shiftDate(ex.daysAgo),
         category: ex.category,
@@ -588,9 +602,12 @@ export async function seedSampleShopData(uid: string, todayDateKey: string): Pro
         createdAt: now,
         updatedAt: now,
       });
+      opsCount++;
     }
 
-    await batch.commit();
+    if (opsCount > 0) {
+      await batch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
   }
@@ -633,38 +650,44 @@ export async function restoreBackupBatch(uid: string, payload: BackupPayload): P
   const now = serverTimestamp();
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
 
-  for (const ev of payload.events || []) {
-    if (!ev.name || !DATE_KEY_REGEX.test(ev.startDateKey) || !DATE_KEY_REGEX.test(ev.endDateKey)) {
-      continue;
-    }
-    const safeId = ev.id && /^[a-zA-Z0-9_-]{1,128}$/.test(ev.id) ? ev.id : doc(collection(db, 'users', uid, 'events')).id;
-    ops.push((b) =>
-      b.set(doc(db, 'users', uid, 'events', safeId), {
-        ownerId: uid,
+  try {
+    for (const ev of payload.events || []) {
+      if (!ev.name || !DATE_KEY_REGEX.test(ev.startDateKey) || !DATE_KEY_REGEX.test(ev.endDateKey)) {
+        continue;
+      }
+      const safeId =
+        ev.id && /^[a-zA-Z0-9_-]{1,128}$/.test(ev.id)
+          ? ev.id
+          : doc(collection(db, 'users', uid, 'events')).id;
+      const evRef = doc(db, 'users', uid, 'events', safeId);
+      const exists = ev.id ? (await getDoc(evRef)).exists() : false;
+      const fields = {
         name: clampString(ev.name, 120),
         type: ev.type,
         startDateKey: ev.startDateKey,
         endDateKey: ev.endDateKey >= ev.startDateKey ? ev.endDateKey : ev.startDateKey,
         description: clampString(ev.description || '', 500),
         notes: clampString(ev.notes || '', 500),
-        createdAt: now,
         updatedAt: now,
-      })
-    );
-  }
+      };
+      if (exists) {
+        ops.push((b) => b.update(evRef, fields));
+      } else {
+        ops.push((b) => b.set(evRef, { ownerId: uid, ...fields, createdAt: now }));
+      }
+    }
 
-  for (const r of payload.dailyRecords || []) {
-    if (!DATE_KEY_REGEX.test(r.dateKey)) continue;
-    const cashPaise = Math.max(0, Math.round(r.sales.cashPaise || 0));
-    const upiPaise = Math.max(0, Math.round(r.sales.upiPaise || 0));
-    const creditPaise = Math.max(0, Math.round(r.sales.creditPaise || 0));
-    const otherPaise = Math.max(0, Math.round(r.sales.otherPaise || 0));
-    const closed = Boolean(r.isShopClosed);
-    const totalPaise = closed ? 0 : cashPaise + upiPaise + creditPaise + otherPaise;
-    ops.push((b) =>
-      b.set(doc(db, 'users', uid, 'dailyRecords', r.dateKey), {
-        ownerId: uid,
-        dateKey: r.dateKey,
+    for (const r of payload.dailyRecords || []) {
+      if (!DATE_KEY_REGEX.test(r.dateKey)) continue;
+      const cashPaise = Math.max(0, Math.round(r.sales.cashPaise || 0));
+      const upiPaise = Math.max(0, Math.round(r.sales.upiPaise || 0));
+      const creditPaise = Math.max(0, Math.round(r.sales.creditPaise || 0));
+      const otherPaise = Math.max(0, Math.round(r.sales.otherPaise || 0));
+      const closed = Boolean(r.isShopClosed);
+      const totalPaise = closed ? 0 : cashPaise + upiPaise + creditPaise + otherPaise;
+      const recRef = doc(db, 'users', uid, 'dailyRecords', r.dateKey);
+      const exists = (await getDoc(recRef)).exists();
+      const fields = {
         sales: {
           totalPaise,
           cashPaise: closed ? 0 : cashPaise,
@@ -676,31 +699,39 @@ export async function restoreBackupBatch(uid: string, payload: BackupPayload): P
         dayType: closed ? 'closed' : r.dayType === 'closed' ? 'normal' : r.dayType,
         eventIds: (r.eventIds || []).filter((id) => /^[a-zA-Z0-9_-]+$/.test(id)).slice(0, 10),
         isShopClosed: closed,
-        createdAt: now,
         updatedAt: now,
-      })
-    );
-  }
+      };
+      if (exists) {
+        ops.push((b) => b.update(recRef, fields));
+      } else {
+        ops.push((b) => b.set(recRef, { ownerId: uid, dateKey: r.dateKey, ...fields, createdAt: now }));
+      }
+    }
 
-  for (const ex of payload.expenses || []) {
-    if (!DATE_KEY_REGEX.test(ex.dateKey) || !ex.amountPaise || ex.amountPaise <= 0) continue;
-    const safeId = ex.id && /^[a-zA-Z0-9_-]{1,128}$/.test(ex.id) ? ex.id : doc(collection(db, 'users', uid, 'expenses')).id;
-    ops.push((b) =>
-      b.set(doc(db, 'users', uid, 'expenses', safeId), {
-        ownerId: uid,
+    for (const ex of payload.expenses || []) {
+      if (!DATE_KEY_REGEX.test(ex.dateKey) || !ex.amountPaise || ex.amountPaise <= 0) continue;
+      const safeId =
+        ex.id && /^[a-zA-Z0-9_-]{1,128}$/.test(ex.id)
+          ? ex.id
+          : doc(collection(db, 'users', uid, 'expenses')).id;
+      const expRef = doc(db, 'users', uid, 'expenses', safeId);
+      const exists = ex.id ? (await getDoc(expRef)).exists() : false;
+      const fields = {
         dateKey: ex.dateKey,
         category: ex.category,
         description: clampString(ex.description || '', 300),
         amountPaise: Math.round(ex.amountPaise),
         expenseType: ex.expenseType,
         paymentMethod: ex.paymentMethod,
-        createdAt: now,
         updatedAt: now,
-      })
-    );
-  }
+      };
+      if (exists) {
+        ops.push((b) => b.update(expRef, fields));
+      } else {
+        ops.push((b) => b.set(expRef, { ownerId: uid, ...fields, createdAt: now }));
+      }
+    }
 
-  try {
     let written = 0;
     for (let i = 0; i < ops.length; i += 400) {
       const chunk = ops.slice(i, i + 400);
