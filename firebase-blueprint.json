@@ -1,0 +1,221 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Shop owner profile and shop preferences stored at /users/{userId}.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the shop owner."
+        },
+        "shopName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the retail shop."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the shop owner."
+        },
+        "timezone": {
+          "type": "string",
+          "enum": ["Asia/Kolkata"],
+          "description": "Local timezone used for business dates."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR"],
+          "description": "Primary reporting currency."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["ownerId", "shopName", "ownerName", "timezone", "currency", "createdAt", "updatedAt"]
+    },
+    "DailyRecord": {
+      "title": "DailyRecord",
+      "description": "Daily sales summary and metadata for a single business date stored at /users/{userId}/dailyRecords/{dateKey}.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Unique business date in Asia/Kolkata (YYYY-MM-DD)."
+        },
+        "sales": {
+          "type": "object",
+          "description": "Integer paise payment breakdown where totalPaise == cashPaise + upiPaise + creditPaise + otherPaise."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "dayType": {
+          "type": "string",
+          "enum": ["normal", "festival", "seasonal", "special", "closed"]
+        },
+        "eventIds": {
+          "type": "array",
+          "description": "Up to 10 associated event document IDs."
+        },
+        "isShopClosed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "dateKey", "sales", "notes", "dayType", "eventIds", "isShopClosed", "createdAt", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Individual expenditure entry stored at /users/{userId}/expenses/{expenseId}.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "stock_purchase",
+            "transportation",
+            "electricity",
+            "rent",
+            "maintenance",
+            "staff",
+            "packaging",
+            "miscellaneous"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "amountPaise": {
+          "type": "integer",
+          "description": "Expense amount in positive integer paise."
+        },
+        "expenseType": {
+          "type": "string",
+          "enum": ["operating", "stock_purchase", "other"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cash", "upi", "bank", "credit", "other"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "dateKey", "category", "description", "amountPaise", "expenseType", "paymentMethod", "createdAt", "updatedAt"]
+    },
+    "ShopEvent": {
+      "title": "ShopEvent",
+      "description": "Festival, season, or special occasion period stored at /users/{userId}/events/{eventId}.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "type": {
+          "type": "string",
+          "enum": ["festival", "season", "seasonal", "special"]
+        },
+        "startDateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "endDateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "type", "startDateKey", "endDateKey", "description", "notes", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Shop owner profile and configuration; strictly scoped to the authenticated owner."
+    },
+    "/users/{userId}/dailyRecords/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyRecord" },
+      "description": "One daily record document per business date (YYYY-MM-DD), preventing duplicates."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Multiple expenditure records linked by dateKey and categorized as operating, stock_purchase, or other."
+    },
+    "/users/{userId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/ShopEvent" },
+      "description": "Festival, season, and special occasion date ranges associated with daily records."
+    }
+  }
+}
